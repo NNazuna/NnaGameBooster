@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/tvWidthLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Width:"
+        android:textStyle="bold"/>
+    <TextView
+        android:id="@+id/tvWidth"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Width: XXXX"/>
+    <SeekBar
+        android:id="@+id/seekBarWidth"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:min="1" />
+
+    <TextView
+        android:id="@+id/tvHeightLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Height:"
+        android:textStyle="bold"/>
+    <TextView
+        android:id="@+id/tvHeight"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Height: XXXX"/>
+    <SeekBar
+        android:id="@+id/seekBarHeight"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:min="1" />
+
+    <TextView
+        android:id="@+id/tvDpiLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="DPI:"
+        android:textStyle="bold"/>
+    <TextView
+        android:id="@+id/tvDpi"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="DPI: XXX"/>
+    <SeekBar
+        android:id="@+id/seekBarDpi"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:min="1" />
+
+</LinearLayout>
