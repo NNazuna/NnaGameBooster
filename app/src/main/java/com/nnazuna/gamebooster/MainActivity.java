@@ -1,14 +1,20 @@
 package com.nnazuna.gamebooster;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -18,7 +24,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -27,19 +35,20 @@ import rikka.shizuku.Shizuku;
 public class MainActivity extends AppCompatActivity {
 
     private ListView appListView;
-    private List<ApplicationInfo> installedApps;
+    private List<ApplicationInfo> allApps = new ArrayList<>();
+    private List<ApplicationInfo> filteredApps = new ArrayList<>();
     private PackageManager packageManager;
+    private AppListAdapter adapter;
+    
     private String selectedPackageName = "";
     private int originalWidth, originalHeight, originalDpi;
+    private boolean showOnlyGames = true;
+
+    private TextView tvStatus, tvDisplay, tvActiveProfile, tvSection;
+    private TextView tabGames, tabAll;
 
     private final Shizuku.OnRequestPermissionResultListener permissionListener =
-            (requestCode, grantResult) -> {
-                if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    Toast.makeText(MainActivity.this, "Shizuku permission granted", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(MainActivity.this, "Shizuku permission denied", Toast.LENGTH_SHORT).show();
-                }
-            };
+            (requestCode, grantResult) -> updateShizukuStatus();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -47,186 +56,296 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         packageManager = getPackageManager();
-        appListView = findViewById(R.id.appListView);
-
-        Button applyBtn = findViewById(R.id.btnApplyResolution);
-        Button resetBtn = findViewById(R.id.btnResetResolution);
-
-        applyBtn.setOnClickListener(v -> showResolutionDialog());
-        resetBtn.setOnClickListener(v -> resetResolution());
+        initViews();
+        setupListeners();
 
         Shizuku.addRequestPermissionResultListener(permissionListener);
-
-        loadInstalledApps();
+        
         readOriginalDisplay();
+        updateShizukuStatus();
+        loadApps();
     }
 
-    @Override
-    protected void onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(permissionListener);
-        super.onDestroy();
+    private void initViews() {
+        appListView = findViewById(R.id.appListView);
+        tvStatus = findViewById(R.id.tvStatus);
+        tvDisplay = findViewById(R.id.tvDisplay);
+        tvActiveProfile = findViewById(R.id.tvActiveProfile);
+        tvSection = findViewById(R.id.tvSection);
+        tabGames = findViewById(R.id.tabGames);
+        tabAll = findViewById(R.id.tabAll);
     }
 
-    private void loadInstalledApps() {
-        installedApps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA);
-        Collections.sort(installedApps, new ApplicationInfo.DisplayNameComparator(packageManager));
+    private void setupListeners() {
+        findViewById(R.id.btnApplyResolution).setOnClickListener(v -> showResolutionDialog());
+        findViewById(R.id.btnResetResolution).setOnClickListener(v -> resetResolution());
+        
+        tabGames.setOnClickListener(v -> {
+            showOnlyGames = true;
+            updateTabs();
+            filterApps("");
+        });
 
-        AppListAdapter adapter = new AppListAdapter(this, installedApps);
-        appListView.setAdapter(adapter);
+        tabAll.setOnClickListener(v -> {
+            showOnlyGames = false;
+            updateTabs();
+            filterApps("");
+        });
+
+        EditText etSearch = findViewById(R.id.etSearch);
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                filterApps(s.toString());
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
 
         appListView.setOnItemClickListener((parent, view, position, id) -> {
-            ApplicationInfo appInfo = installedApps.get(position);
+            ApplicationInfo appInfo = filteredApps.get(position);
             selectedPackageName = appInfo.packageName;
-            Toast.makeText(MainActivity.this,
-                    "Selected: " + appInfo.loadLabel(packageManager), Toast.LENGTH_SHORT).show();
+            tvActiveProfile.setText("Terpilih: " + appInfo.loadLabel(packageManager));
+            adapter.notifyDataSetChanged();
         });
+
+        findViewById(R.id.chipHemat).setOnClickListener(v -> quickApply(0.7f));
+        findViewById(R.id.chipSeimbang).setOnClickListener(v -> quickApply(0.85f));
+        findViewById(R.id.chipMaksimal).setOnClickListener(v -> resetResolution());
+    }
+
+    private void updateTabs() {
+        tabGames.setBackgroundResource(showOnlyGames ? R.drawable.bg_tab_selected : R.drawable.bg_tab);
+        tabGames.setTextColor(ContextCompat.getColor(this, showOnlyGames ? R.color.bg : R.color.text_muted));
+        
+        tabAll.setBackgroundResource(!showOnlyGames ? R.drawable.bg_tab_selected : R.drawable.bg_tab);
+        tabAll.setTextColor(ContextCompat.getColor(this, !showOnlyGames ? R.color.bg : R.color.text_muted));
+        
+        tvSection.setText(showOnlyGames ? "GAME TERDETEKSI" : "SEMUA APLIKASI");
+    }
+
+    private void updateShizukuStatus() {
+        boolean active = Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        tvStatus.setText(active ? "SHIZUKU ON" : "SHIZUKU OFF");
+        tvStatus.setBackgroundResource(active ? R.drawable.bg_pill_on : R.drawable.bg_pill_off);
+        tvStatus.setTextColor(ContextCompat.getColor(this, active ? R.color.bg : R.color.text_muted));
+    }
+
+    private void loadApps() {
+        new Thread(() -> {
+            List<ApplicationInfo> apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA);
+            Collections.sort(apps, new ApplicationInfo.DisplayNameComparator(packageManager));
+            
+            runOnUiThread(() -> {
+                allApps.clear();
+                allApps.addAll(apps);
+                filterApps("");
+            });
+        }).start();
+    }
+
+    private void filterApps(String query) {
+        filteredApps.clear();
+        String lowerQuery = query.toLowerCase();
+        
+        for (ApplicationInfo app : allApps) {
+            boolean isGame = (app.flags & ApplicationInfo.FLAG_IS_GAME) != 0 || 
+                             app.category == ApplicationInfo.CATEGORY_GAME ||
+                             app.packageName.contains("game") || 
+                             app.packageName.contains("tencent") ||
+                             app.packageName.contains("mobilelegend") ||
+                             app.packageName.contains("genshin") ||
+                             app.packageName.contains("freefire") ||
+                             app.packageName.contains("pubg");
+
+            if (showOnlyGames && !isGame) continue;
+            
+            if (query.isEmpty() || 
+                app.loadLabel(packageManager).toString().toLowerCase().contains(lowerQuery) ||
+                app.packageName.toLowerCase().contains(lowerQuery)) {
+                filteredApps.add(app);
+            }
+        }
+        
+        if (adapter == null) {
+            adapter = new AppListAdapter(this, filteredApps);
+            appListView.setAdapter(adapter);
+        } else {
+            adapter.notifyDataSetChanged();
+        }
     }
 
     private void readOriginalDisplay() {
         originalWidth = getResources().getDisplayMetrics().widthPixels;
         originalHeight = getResources().getDisplayMetrics().heightPixels;
         originalDpi = getResources().getDisplayMetrics().densityDpi;
-    }
-
-    private void ensureShizukuPermission() {
-        if (!Shizuku.pingBinder()) {
-            Toast.makeText(this, "Shizuku is not running. Start Shizuku first.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Shizuku.requestPermission(111);
-        }
+        tvDisplay.setText(originalWidth + "x" + originalHeight + " @ " + originalDpi);
     }
 
     private void showResolutionDialog() {
         if (selectedPackageName.isEmpty()) {
-            Toast.makeText(this, "Please select an app first.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Pilih game dulu!", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        ensureShizukuPermission();
+        AlertDialog.Builder builder = new AlertDialog.Builder(this, R.style.Theme_NnaGameBooster);
+        View v = getLayoutInflater().inflate(R.layout.resolution_dialog, null);
+        builder.setView(v);
 
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        View dialogView = getLayoutInflater().inflate(R.layout.resolution_dialog, null);
-        builder.setView(dialogView);
+        TextView tvName = v.findViewById(R.id.tvDialogApp);
+        TextView tvHint = v.findViewById(R.id.tvDialogHint);
+        tvName.setText(getAppLabel(selectedPackageName));
+        tvHint.setText(selectedPackageName);
 
-        SeekBar seekBarWidth = dialogView.findViewById(R.id.seekBarWidth);
-        SeekBar seekBarHeight = dialogView.findViewById(R.id.seekBarHeight);
-        SeekBar seekBarDpi = dialogView.findViewById(R.id.seekBarDpi);
-        TextView tvWidth = dialogView.findViewById(R.id.tvWidth);
-        TextView tvHeight = dialogView.findViewById(R.id.tvHeight);
-        TextView tvDpi = dialogView.findViewById(R.id.tvDpi);
+        SeekBar sbW = v.findViewById(R.id.seekBarWidth);
+        SeekBar sbH = v.findViewById(R.id.seekBarHeight);
+        SeekBar sbD = v.findViewById(R.id.seekBarDpi);
+        TextView tW = v.findViewById(R.id.tvWidth);
+        TextView tH = v.findViewById(R.id.tvHeight);
+        TextView tD = v.findViewById(R.id.tvDpi);
 
-        seekBarWidth.setMax(Math.max(originalWidth, 1920));
-        seekBarHeight.setMax(Math.max(originalHeight, 2400));
-        seekBarDpi.setMax(originalDpi * 2);
+        sbW.setProgress(originalWidth);
+        sbH.setProgress(originalHeight);
+        sbD.setProgress(originalDpi);
 
-        seekBarWidth.setProgress(originalWidth);
-        seekBarHeight.setProgress(originalHeight);
-        seekBarDpi.setProgress(originalDpi);
+        TextWatcher updater = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                tW.setText("LEBAR: " + sbW.getProgress() + " px");
+                tH.setText("TINGGI: " + sbH.getProgress() + " px");
+                tD.setText("DPI: " + sbD.getProgress());
+            }
+        };
 
-        tvWidth.setText("Width: " + originalWidth);
-        tvHeight.setText("Height: " + originalHeight);
-        tvDpi.setText("DPI: " + originalDpi);
-
-        seekBarWidth.setOnSeekBarChangeListener(new SimpleSeekListener() {
+        sbW.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                tvWidth.setText("Width: " + progress);
+                tW.setText("LEBAR: " + progress + " px");
             }
         });
-        seekBarHeight.setOnSeekBarChangeListener(new SimpleSeekListener() {
+        sbH.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                tvHeight.setText("Height: " + progress);
+                tH.setText("TINGGI: " + progress + " px");
             }
         });
-        seekBarDpi.setOnSeekBarChangeListener(new SimpleSeekListener() {
+        sbD.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                tvDpi.setText("DPI: " + progress);
+                tD.setText("DPI: " + progress);
             }
         });
 
-        builder.setTitle("Resolution for " + getAppLabel(selectedPackageName))
-                .setPositiveButton("Apply", (dialog, which) -> applyResolution(
-                        selectedPackageName,
-                        seekBarWidth.getProgress(),
-                        seekBarHeight.getProgress(),
-                        seekBarDpi.getProgress()))
-                .setNegativeButton("Cancel", null)
-                .show();
+        // Initialize text
+        tW.setText("LEBAR: " + originalWidth + " px");
+        tH.setText("TINGGI: " + originalHeight + " px");
+        tD.setText("DPI: " + originalDpi);
+
+        v.findViewById(R.id.presetHemat).setOnClickListener(view -> {
+            sbW.setProgress((int)(originalWidth * 0.7));
+            sbH.setProgress((int)(originalHeight * 0.7));
+            sbD.setProgress((int)(originalDpi * 0.8));
+        });
+        v.findViewById(R.id.presetSeimbang).setOnClickListener(view -> {
+            sbW.setProgress((int)(originalWidth * 0.85));
+            sbH.setProgress((int)(originalHeight * 0.85));
+            sbD.setProgress((int)(originalDpi * 0.9));
+        });
+        v.findViewById(R.id.presetMaksimal).setOnClickListener(view -> {
+            sbW.setProgress(originalWidth);
+            sbH.setProgress(originalHeight);
+            sbD.setProgress(originalDpi);
+        });
+
+        builder.setPositiveButton("TERAPKAN", (dialog, which) -> {
+            applyResolution(selectedPackageName, sbW.getProgress(), sbH.getProgress(), sbD.getProgress());
+        });
+        builder.setNegativeButton("BATAL", null);
+        builder.show();
     }
 
-    private String getAppLabel(String packageName) {
-        try {
-            ApplicationInfo info = packageManager.getApplicationInfo(packageName, 0);
-            return packageManager.getApplicationLabel(info).toString();
-        } catch (PackageManager.NameNotFoundException e) {
-            return packageName;
+    private void quickApply(float ratio) {
+        if (selectedPackageName.isEmpty()) {
+            Toast.makeText(this, "Pilih game dulu!", Toast.LENGTH_SHORT).show();
+            return;
         }
+        applyResolution(selectedPackageName, (int)(originalWidth * ratio), (int)(originalHeight * ratio), (int)(originalDpi * ratio));
     }
 
-    private void applyResolution(String packageName, int width, int height, int dpi) {
+    private void applyResolution(String pkg, int w, int h, int d) {
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            ensureShizukuPermission();
-            Toast.makeText(this, "Grant Shizuku permission first.", Toast.LENGTH_SHORT).show();
+            Shizuku.requestPermission(1);
             return;
         }
-
-        String command = "wm size " + width + "x" + height
-                + " && wm density " + dpi
-                + " && monkey -p " + packageName + " -c android.intent.category.LAUNCHER 1";
-
-        runShellCommand(command);
-        Toast.makeText(this, "Applied " + width + "x" + height + " @ " + dpi + "dpi", Toast.LENGTH_LONG).show();
+        String cmd = "wm size " + w + "x" + h + " && wm density " + d;
+        try {
+            Shizuku.newProcess(new String[]{"sh", "-c", cmd}, null, null);
+            Intent launchIntent = packageManager.getLaunchIntentForPackage(pkg);
+            if (launchIntent != null) startActivity(launchIntent);
+            tvDisplay.setText(w + "x" + h + " @ " + d);
+        } catch (Exception e) {
+            Toast.makeText(this, "Gagal: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void resetResolution() {
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            ensureShizukuPermission();
-            Toast.makeText(this, "Grant Shizuku permission first.", Toast.LENGTH_SHORT).show();
+            Shizuku.requestPermission(1);
             return;
         }
-        runShellCommand("wm size reset && wm density reset");
-        Toast.makeText(this, "Resolution reset to default.", Toast.LENGTH_LONG).show();
+        try {
+            Shizuku.newProcess(new String[]{"sh", "-c", "wm size reset && wm density reset"}, null, null);
+            readOriginalDisplay();
+            Toast.makeText(this, "Resolusi dikembalikan!", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Gagal reset", Toast.LENGTH_SHORT).show();
+        }
     }
 
-    private void runShellCommand(String command) {
+    private String getAppLabel(String pkg) {
         try {
-            Shizuku.newProcess(new String[]{"sh", "-c", command}, null, null);
-        } catch (Throwable t) {
-            Toast.makeText(this, "Command failed: " + t.getMessage(), Toast.LENGTH_LONG).show();
-        }
+            return packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception e) { return pkg; }
     }
 
     private abstract static class SimpleSeekListener implements SeekBar.OnSeekBarChangeListener {
-        @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-        @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+        @Override public void onStopTrackingTouch(SeekBar seekBar) {}
     }
 
     private class AppListAdapter extends ArrayAdapter<ApplicationInfo> {
-        private final List<ApplicationInfo> apps;
-        private final LayoutInflater inflater;
-
         AppListAdapter(Context context, List<ApplicationInfo> apps) {
             super(context, 0, apps);
-            this.apps = apps;
-            this.inflater = LayoutInflater.from(context);
         }
 
         @NonNull
         @Override
         public View getView(int position, @Nullable View convertView, @NonNull ViewGroup parent) {
             if (convertView == null) {
-                convertView = inflater.inflate(android.R.layout.simple_list_item_2, parent, false);
+                convertView = LayoutInflater.from(getContext()).inflate(R.layout.list_app_item, parent, false);
             }
 
-            ApplicationInfo appInfo = apps.get(position);
-            TextView appName = convertView.findViewById(android.R.id.text1);
-            TextView packageNameView = convertView.findViewById(android.R.id.text2);
+            ApplicationInfo info = getItem(position);
+            ImageView icon = convertView.findViewById(R.id.ivAppIcon);
+            TextView name = convertView.findViewById(R.id.tvAppName);
+            TextView pkg = convertView.findViewById(R.id.tvPackage);
+            View badge = convertView.findViewById(R.id.tvBadge);
 
-            appName.setText(appInfo.loadLabel(packageManager));
-            packageNameView.setText(appInfo.packageName);
+            name.setText(info.loadLabel(packageManager));
+            pkg.setText(info.packageName);
+            icon.setImageDrawable(info.loadIcon(packageManager));
+            
+            boolean isGame = (info.flags & ApplicationInfo.FLAG_IS_GAME) != 0 || 
+                             info.category == ApplicationInfo.CATEGORY_GAME ||
+                             info.packageName.contains("game");
+            badge.setVisibility(isGame ? View.VISIBLE : View.GONE);
+
+            convertView.setBackgroundResource(info.packageName.equals(selectedPackageName) ? 
+                    R.drawable.bg_item_selected : R.drawable.bg_list_item);
 
             return convertView;
         }
+    }
+
+    @Override protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(permissionListener);
+        super.onDestroy();
     }
 }
