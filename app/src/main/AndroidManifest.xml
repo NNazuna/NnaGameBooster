@@ -24,7 +24,7 @@
         </activity>
         <service android:name=".BoosterService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="dataSync">
             <intent-filter>
                 <action android:name="com.nnazuna.gamebooster.TOGGLE" />
                 <action android:name="com.nnazuna.gamebooster.START" />
