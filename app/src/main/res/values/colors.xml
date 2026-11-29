@@ -7,4 +7,12 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <color name="bg">#FF0B1016</color>
+    <color name="surface">#FF141C26</color>
+    <color name="border">#FF263544</color>
+    <color name="accent">#FF38E8B0</color>
+    <color name="text_primary">#FFEDF3F7</color>
+    <color name="text_muted">#FF8496A6</color>
+    <color name="warn">#FFF2B24C</color>
 </resources>

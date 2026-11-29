@@ -1,61 +1,137 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:orientation="vertical"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:padding="16dp">
+    android:orientation="vertical"
+    android:background="@drawable/bg_card"
+    android:padding="20dp">
 
     <TextView
-        android:id="@+id/tvWidthLabel"
+        android:id="@+id/tvDialogApp"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Width:"
-        android:textStyle="bold"/>
+        android:textColor="@color/text_primary"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvDialogHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textColor="@color/text_muted"
+        android:textSize="11sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:layout_marginTop="14dp">
+
+        <TextView
+            android:id="@+id/presetHemat"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/bg_chip"
+            android:gravity="center"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:text="HEMAT"
+            android:textColor="@color/accent"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/presetSeimbang"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_chip"
+            android:gravity="center"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:text="SEIMBANG"
+            android:textColor="@color/accent"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/presetMaksimal"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_chip"
+            android:gravity="center"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:text="MAKSIMAL"
+            android:textColor="@color/accent"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <TextView
         android:id="@+id/tvWidth"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Width: XXXX"/>
+        android:layout_marginTop="16dp"
+        android:fontFamily="monospace"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
     <SeekBar
         android:id="@+id/seekBarWidth"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:min="1" />
+        android:max="2400"
+        android:progressTint="@color/accent"
+        android:thumbTint="@color/accent" />
 
-    <TextView
-        android:id="@+id/tvHeightLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Height:"
-        android:textStyle="bold"/>
     <TextView
         android:id="@+id/tvHeight"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Height: XXXX"/>
+        android:layout_marginTop="10dp"
+        android:fontFamily="monospace"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
     <SeekBar
         android:id="@+id/seekBarHeight"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:min="1" />
+        android:max="3200"
+        android:progressTint="@color/accent"
+        android:thumbTint="@color/accent" />
 
-    <TextView
-        android:id="@+id/tvDpiLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="DPI:"
-        android:textStyle="bold"/>
     <TextView
         android:id="@+id/tvDpi"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="DPI: XXX"/>
+        android:layout_marginTop="10dp"
+        android:fontFamily="monospace"
+        android:textColor="@color/text_primary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
     <SeekBar
         android:id="@+id/seekBarDpi"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:min="1" />
+        android:max="1000"
+        android:progressTint="@color/accent"
+        android:thumbTint="@color/accent" />
 
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:text="Perubahan berlaku untuk seluruh sistem. Tekan RESET setelah selesai bermain."
+        android:textColor="@color/warn"
+        android:textSize="10sp" />
 </LinearLayout>
