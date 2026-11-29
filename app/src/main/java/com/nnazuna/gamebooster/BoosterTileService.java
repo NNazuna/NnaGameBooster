@@ -33,6 +33,6 @@ public class BoosterTileService extends TileService {
         PendingIntent pi = PendingIntent.getService(this, 0, toggle, flags);
 
         Icon icon = Icon.createWithResource(this, boosted ? R.drawable.ic_stat_boost : R.drawable.ic_launcher);
-        setState(boosted ? STATE_ACTIVE : STATE_INACTIVE, boosted ? "Booster: ON" : "Booster: OFF", pi, icon, "NnaGameBooster", "Klik untuk toggle");
+        setState(boosted ? TileService.STATE_ACTIVE : TileService.STATE_INACTIVE, boosted ? "Booster: ON" : "Booster: OFF", pi, icon, "NnaGameBooster", "Klik untuk toggle");
     }
 }
