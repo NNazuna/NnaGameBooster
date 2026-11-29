@@ -1,5 +1,5 @@
 #!/bin/bash
-GRADLE_VERSION="7.0"
+GRADLE_VERSION="7.4"
 GRADLE_ZIP_TYPE="bin" # or "all" for source and docs
 GRADLE_URL="https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-${GRADLE_ZIP_TYPE}.zip"
 WRAPPER_DIR="gradle/wrapper"

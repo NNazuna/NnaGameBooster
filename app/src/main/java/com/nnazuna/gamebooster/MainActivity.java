@@ -1,16 +1,14 @@
 package com.nnazuna.gamebooster;
 
-import android.content.Intent;
+import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.ImageView;
+import android.widget.Button;
 import android.widget.ListView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -21,15 +19,10 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 import rikka.shizuku.Shizuku;
-import rikka.shizuku.ShizukuBinderWrapper;
-import rikka.shizuku.SystemServiceHelper;
-// import android.os.IUserManager; // For AIDL interface
 
 public class MainActivity extends AppCompatActivity {
 
@@ -39,6 +32,15 @@ public class MainActivity extends AppCompatActivity {
     private String selectedPackageName = "";
     private int originalWidth, originalHeight, originalDpi;
 
+    private final Shizuku.OnRequestPermissionResultListener permissionListener =
+            (requestCode, grantResult) -> {
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(MainActivity.this, "Shizuku permission granted", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MainActivity.this, "Shizuku permission denied", Toast.LENGTH_SHORT).show();
+                }
+            };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -47,11 +49,22 @@ public class MainActivity extends AppCompatActivity {
         packageManager = getPackageManager();
         appListView = findViewById(R.id.appListView);
 
-        findViewById(R.id.btnApplyResolution).setOnClickListener(v -> showResolutionDialog());
-        findViewById(R.id.btnResetResolution).setOnClickListener(v -> resetResolution());
+        Button applyBtn = findViewById(R.id.btnApplyResolution);
+        Button resetBtn = findViewById(R.id.btnResetResolution);
+
+        applyBtn.setOnClickListener(v -> showResolutionDialog());
+        resetBtn.setOnClickListener(v -> resetResolution());
+
+        Shizuku.addRequestPermissionResultListener(permissionListener);
 
         loadInstalledApps();
-        getOriginalResolutionAndDPI();
+        readOriginalDisplay();
+    }
+
+    @Override
+    protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(permissionListener);
+        super.onDestroy();
     }
 
     private void loadInstalledApps() {
@@ -64,17 +77,25 @@ public class MainActivity extends AppCompatActivity {
         appListView.setOnItemClickListener((parent, view, position, id) -> {
             ApplicationInfo appInfo = installedApps.get(position);
             selectedPackageName = appInfo.packageName;
-            Toast.makeText(MainActivity.this, "Selected: " + appInfo.loadLabel(packageManager), Toast.LENGTH_SHORT).show();
+            Toast.makeText(MainActivity.this,
+                    "Selected: " + appInfo.loadLabel(packageManager), Toast.LENGTH_SHORT).show();
         });
     }
 
-    private void getOriginalResolutionAndDPI() {
-        // This should ideally be fetched from wm utility or display metrics
-        // For simplicity, hardcoding common 1080p density here for demonstration
+    private void readOriginalDisplay() {
         originalWidth = getResources().getDisplayMetrics().widthPixels;
         originalHeight = getResources().getDisplayMetrics().heightPixels;
         originalDpi = getResources().getDisplayMetrics().densityDpi;
-        Toast.makeText(this, "Original: " + originalWidth + "x" + originalHeight + ", " + originalDpi + "dpi", Toast.LENGTH_LONG).show();
+    }
+
+    private void ensureShizukuPermission() {
+        if (!Shizuku.pingBinder()) {
+            Toast.makeText(this, "Shizuku is not running. Start Shizuku first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            Shizuku.requestPermission(111);
+        }
     }
 
     private void showResolutionDialog() {
@@ -82,6 +103,8 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "Please select an app first.", Toast.LENGTH_SHORT).show();
             return;
         }
+
+        ensureShizukuPermission();
 
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         View dialogView = getLayoutInflater().inflate(R.layout.resolution_dialog, null);
@@ -94,10 +117,9 @@ public class MainActivity extends AppCompatActivity {
         TextView tvHeight = dialogView.findViewById(R.id.tvHeight);
         TextView tvDpi = dialogView.findViewById(R.id.tvDpi);
 
-        // Max values for seekers - adjust as needed
-        seekBarWidth.setMax(originalWidth);
-        seekBarHeight.setMax(originalHeight);
-        seekBarDpi.setMax(originalDpi * 2); // Allow up to 2x original DPI
+        seekBarWidth.setMax(Math.max(originalWidth, 1920));
+        seekBarHeight.setMax(Math.max(originalHeight, 2400));
+        seekBarDpi.setMax(originalDpi * 2);
 
         seekBarWidth.setProgress(originalWidth);
         seekBarHeight.setProgress(originalHeight);
@@ -107,78 +129,84 @@ public class MainActivity extends AppCompatActivity {
         tvHeight.setText("Height: " + originalHeight);
         tvDpi.setText("DPI: " + originalDpi);
 
-        seekBarWidth.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) { tvWidth.setText("Width: " + progress); }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        seekBarWidth.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                tvWidth.setText("Width: " + progress);
+            }
         });
-        seekBarHeight.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) { tvHeight.setText("Height: " + progress); }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        seekBarHeight.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                tvHeight.setText("Height: " + progress);
+            }
         });
-        seekBarDpi.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) { tvDpi.setText("DPI: " + progress); }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        seekBarDpi.setOnSeekBarChangeListener(new SimpleSeekListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                tvDpi.setText("DPI: " + progress);
+            }
         });
 
-
-        builder.setTitle("Set Resolution for " + packageManager.getApplicationLabel(installedApps.stream().filter(info -> info.packageName.equals(selectedPackageName)).findFirst().orElse(null)))
-                .setPositiveButton("Apply", (dialog, which) -> {
-                    int newWidth = seekBarWidth.getProgress();
-                    int newHeight = seekBarHeight.getProgress();
-                    int newDpi = seekBarDpi.getProgress();
-                    applyResolution(selectedPackageName, newWidth, newHeight, newDpi);
-                })
+        builder.setTitle("Resolution for " + getAppLabel(selectedPackageName))
+                .setPositiveButton("Apply", (dialog, which) -> applyResolution(
+                        selectedPackageName,
+                        seekBarWidth.getProgress(),
+                        seekBarHeight.getProgress(),
+                        seekBarDpi.getProgress()))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void applyResolution(String packageName, int width, int height, int dpi) {
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            try {
-                // IUserManager userManager = IUserManager.Stub.asInterface(SystemServiceHelper.get  ("user")); // Example for IUserManager
-                Shizuku.newProcess(new String[]{"sh", "-c",
-                        "settings put global window_size " + width + "x" + height + " && " +
-                                "settings put global display_density " + dpi + " && " +
-                                "am start -n " + packageName + "/" + packageManager.getLaunchIntentForPackage(packageName).getComponent().getClassName()},
-                        null, null);
-
-                Toast.makeText(this, "Applied " + width + "x" + height + ", " + dpi + "dpi for " + packageName, Toast.LENGTH_LONG).show();
-            } catch (Exception e) {
-                Toast.makeText(this, "Failed to apply resolution: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                e.printStackTrace();
-            }
-        } else {
-            Shizuku.requestPermission(111);
-            Toast.makeText(this, "Shizuku permission not granted.", Toast.LENGTH_SHORT).show();
+    private String getAppLabel(String packageName) {
+        try {
+            ApplicationInfo info = packageManager.getApplicationInfo(packageName, 0);
+            return packageManager.getApplicationLabel(info).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return packageName;
         }
+    }
+
+    private void applyResolution(String packageName, int width, int height, int dpi) {
+        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            ensureShizukuPermission();
+            Toast.makeText(this, "Grant Shizuku permission first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String command = "wm size " + width + "x" + height
+                + " && wm density " + dpi
+                + " && monkey -p " + packageName + " -c android.intent.category.LAUNCHER 1";
+
+        runShellCommand(command);
+        Toast.makeText(this, "Applied " + width + "x" + height + " @ " + dpi + "dpi", Toast.LENGTH_LONG).show();
     }
 
     private void resetResolution() {
-        if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-            try {
-                Shizuku.newProcess(new String[]{"sh", "-c",
-                        "settings put global window_size reset && settings put global display_density reset"},
-                        null, null);
-                Toast.makeText(this, "Resolution reset to default.", Toast.LENGTH_LONG).show();
-            } catch (Exception e) {
-                Toast.makeText(this, "Failed to reset resolution: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                e.printStackTrace();
-            }
-        } else {
-            Shizuku.requestPermission(112);
-            Toast.makeText(this, "Shizuku permission not granted.", Toast.LENGTH_SHORT).show();
+        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            ensureShizukuPermission();
+            Toast.makeText(this, "Grant Shizuku permission first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        runShellCommand("wm size reset && wm density reset");
+        Toast.makeText(this, "Resolution reset to default.", Toast.LENGTH_LONG).show();
+    }
+
+    private void runShellCommand(String command) {
+        try {
+            Shizuku.newProcess(new String[]{"sh", "-c", command}, null, null);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Command failed: " + t.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
-    // Custom adapter for the app list
+    private abstract static class SimpleSeekListener implements SeekBar.OnSeekBarChangeListener {
+        @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+        @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+    }
+
     private class AppListAdapter extends ArrayAdapter<ApplicationInfo> {
         private final List<ApplicationInfo> apps;
         private final LayoutInflater inflater;
 
-        public AppListAdapter(Context context, List<ApplicationInfo> apps) {
+        AppListAdapter(Context context, List<ApplicationInfo> apps) {
             super(context, 0, apps);
             this.apps = apps;
             this.inflater = LayoutInflater.from(context);
@@ -193,12 +221,10 @@ public class MainActivity extends AppCompatActivity {
 
             ApplicationInfo appInfo = apps.get(position);
             TextView appName = convertView.findViewById(android.R.id.text1);
-            TextView packageName = convertView.findViewById(android.R.id.text2);
-            // ImageView appIcon = convertView.findViewById(R.id.appIcon); // If you have a custom layout with icon
+            TextView packageNameView = convertView.findViewById(android.R.id.text2);
 
             appName.setText(appInfo.loadLabel(packageManager));
-            packageName.setText(appInfo.packageName);
-            // appIcon.setImageDrawable(appInfo.loadIcon(packageManager));
+            packageNameView.setText(appInfo.packageName);
 
             return convertView;
         }
