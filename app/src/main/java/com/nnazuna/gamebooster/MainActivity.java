@@ -5,14 +5,17 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
-import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.ListView;
@@ -26,8 +29,12 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -35,6 +42,9 @@ import java.util.List;
 import rikka.shizuku.Shizuku;
 
 public class MainActivity extends AppCompatActivity {
+
+    private static final int REQ_EXPORT = 42;
+    private static final int REQ_IMPORT = 43;
 
     private ListView appListView;
     private List<ApplicationInfo> allApps = new ArrayList<>();
@@ -45,7 +55,6 @@ public class MainActivity extends AppCompatActivity {
     private String selectedPackageName = "";
     private int originalWidth, originalHeight, originalDpi;
     private boolean showOnlyGames = true;
-    private SharedPreferences prefs;
 
     private TextView tvStatus, tvDisplay, tvActiveProfile, tvSection;
     private TextView tabGames, tabAll;
@@ -64,7 +73,6 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         packageManager = getPackageManager();
-        prefs = getSharedPreferences("nna_gamebooster", MODE_PRIVATE);
         initViews();
         setupListeners();
 
@@ -73,6 +81,10 @@ public class MainActivity extends AppCompatActivity {
         readOriginalDisplay();
         updateShizukuStatus();
         loadApps();
+
+        if (BoostPrefs.prefs(this).getBoolean(BoostPrefs.BOOSTER_ON, false)) {
+            BoosterService.start(this);
+        }
     }
 
     private void initViews() {
@@ -113,19 +125,129 @@ public class MainActivity extends AppCompatActivity {
         appListView.setOnItemClickListener((parent, view, position, id) -> {
             ApplicationInfo appInfo = filteredApps.get(position);
             selectedPackageName = appInfo.packageName;
-            int[] saved = getSavedProfile(selectedPackageName);
+            int[] saved = BoostPrefs.profile(this, selectedPackageName);
             String label = appInfo.loadLabel(packageManager).toString();
             if (saved != null) {
-                tvActiveProfile.setText("Terpilih: " + label + " • profil tersimpan " + saved[0] + "x" + saved[1] + " @ " + saved[2]);
+                tvActiveProfile.setText("Terpilih: " + label + " • " + saved[0] + "x" + saved[1] + " @ " + saved[2]);
             } else {
                 tvActiveProfile.setText("Terpilih: " + label);
             }
             adapter.notifyDataSetChanged();
         });
 
+        appListView.setOnItemLongClickListener((parent, view, position, id) -> {
+            ApplicationInfo appInfo = filteredApps.get(position);
+            selectedPackageName = appInfo.packageName;
+            showOptionsMenu(appInfo);
+            return true;
+        });
+
         findViewById(R.id.chipHemat).setOnClickListener(v -> quickApply(0.7f));
         findViewById(R.id.chipSeimbang).setOnClickListener(v -> quickApply(0.85f));
         findViewById(R.id.chipMaksimal).setOnClickListener(v -> resetResolution());
+    }
+
+    private void showOptionsMenu(ApplicationInfo info) {
+        String label = info.loadLabel(packageManager).toString();
+        CharSequence[] items = {
+                "Buat Shortcut Desktop",
+                "Export Profil JSON",
+                "Import Profil JSON",
+                BoostPrefs.prefs(this).getBoolean("overlay_on", false) ? "Matikan FPS Overlay" : "Aktifkan FPS Overlay"
+        };
+        new AlertDialog.Builder(this, R.style.Theme_NnaGameBooster)
+                .setTitle(label)
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) createShortcut(info);
+                    else if (which == 1) exportProfiles();
+                    else if (which == 2) importProfiles();
+                    else if (which == 3) toggleOverlay();
+                }).show();
+    }
+
+    private void createShortcut(ApplicationInfo info) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Toast.makeText(this, "Shortcut dibuat via launcher system", Toast.LENGTH_SHORT).show();
+        }
+        Intent shortcut = new Intent("com.android.launcher.action.INSTALL_SHORTCUT");
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.putExtra("shortcut_pkg", info.packageName);
+        shortcut.putExtra(Intent.EXTRA_SHORTCUT_INTENT, intent);
+        shortcut.putExtra(Intent.EXTRA_SHORTCUT_NAME, info.loadLabel(packageManager));
+        shortcut.putExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE, Intent.ShortcutIconResource.fromContext(this, R.drawable.ic_launcher));
+        sendBroadcast(shortcut);
+        Toast.makeText(this, "Permintaan shortcut dikirim", Toast.LENGTH_SHORT).show();
+    }
+
+    private void toggleOverlay() {
+        boolean curr = BoostPrefs.prefs(this).getBoolean("overlay_on", false);
+        if (!curr && !Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Izinkan tampil di atas aplikasi lain", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        BoostPrefs.prefs(this).edit().putBoolean("overlay_on", !curr).apply();
+        BoosterService.start(this);
+        Toast.makeText(this, !curr ? "FPS Overlay Aktif" : "FPS Overlay Mati", Toast.LENGTH_SHORT).show();
+    }
+
+    private void exportProfiles() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "nna_gamebooster_profiles.json");
+        startActivityForResult(intent, REQ_EXPORT);
+    }
+
+    private void importProfiles() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        startActivityForResult(intent, REQ_IMPORT);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            if (requestCode == REQ_EXPORT) {
+                try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    JSONObject obj = new JSONObject();
+                    for (String key : BoostPrefs.prefs(this).getAll().keySet()) {
+                        obj.put(key, BoostPrefs.prefs(this).getAll().get(key));
+                    }
+                    os.write(obj.toString(2).getBytes());
+                    Toast.makeText(this, "Export berhasil", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Export gagal: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            } else if (requestCode == REQ_IMPORT) {
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(getContentResolver().openInputStream(uri)))) {
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) sb.append(line);
+                    JSONObject obj = new JSONObject(sb.toString());
+                    SharedPreferences.Editor ed = BoostPrefs.prefs(this).edit();
+                    ed.clear();
+                    JSONArray names = obj.names();
+                    if (names != null) {
+                        for (int i = 0; i < names.length(); i++) {
+                            String k = names.getString(i);
+                            Object v = obj.get(k);
+                            if (v instanceof Boolean) ed.putBoolean(k, (Boolean) v);
+                            else if (v instanceof Integer) ed.putInt(k, (Integer) v);
+                            else if (v instanceof String) ed.putString(k, (String) v);
+                        }
+                    }
+                    ed.apply();
+                    adapter.notifyDataSetChanged();
+                    Toast.makeText(this, "Import berhasil", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Import gagal: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+        }
     }
 
     private void updateTabs() {
@@ -139,7 +261,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateShizukuStatus() {
-        boolean active = Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        boolean active = Shell.available();
         tvStatus.setText(active ? "SHIZUKU ON" : "SHIZUKU OFF");
         tvStatus.setBackgroundResource(active ? R.drawable.bg_pill_on : R.drawable.bg_pill_off);
         tvStatus.setTextColor(ContextCompat.getColor(this, active ? R.color.bg : R.color.text_muted));
@@ -204,37 +326,22 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private int[] readNativeDisplayFromShizuku() {
-        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            return null;
-        }
-        Process p = null;
-        try {
-            p = Shizuku.newProcess(new String[]{"sh", "-c", "wm size && wm density"}, null, null);
-            BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            String line;
-            int w = -1, h = -1, d = -1;
-            while ((line = reader.readLine()) != null) {
-                line = line.trim();
-                if (line.startsWith("Physical size:")) {
-                    String[] wh = line.substring("Physical size:".length()).trim().split("x");
-                    if (wh.length == 2) {
-                        w = parseIntSafe(wh[0]);
-                        h = parseIntSafe(wh[1]);
-                    }
-                } else if (line.startsWith("Physical density:")) {
-                    d = parseIntSafe(line.substring("Physical density:".length()).trim());
+        String out = Shell.run("wm size && wm density");
+        if (out == null) return null;
+        int w = -1, h = -1, d = -1;
+        for (String line : out.split("\\r?\\n")) {
+            line = line.trim();
+            if (line.startsWith("Physical size:")) {
+                String[] wh = line.substring("Physical size:".length()).trim().split("x");
+                if (wh.length == 2) {
+                    w = parseIntSafe(wh[0]);
+                    h = parseIntSafe(wh[1]);
                 }
-            }
-            p.waitFor();
-            if (w > 0 && h > 0 && d > 0) {
-                return new int[]{w, h, d};
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (p != null) {
-                p.destroy();
+            } else if (line.startsWith("Physical density:")) {
+                d = parseIntSafe(line.substring("Physical density:".length()).trim());
             }
         }
+        if (w > 0 && h > 0 && d > 0) return new int[]{w, h, d};
         return null;
     }
 
@@ -267,8 +374,10 @@ public class MainActivity extends AppCompatActivity {
         TextView tW = v.findViewById(R.id.tvWidth);
         TextView tH = v.findViewById(R.id.tvHeight);
         TextView tD = v.findViewById(R.id.tvDpi);
+        CheckBox cbDpiOnly = v.findViewById(R.id.cbDpiOnly);
+        CheckBox cbBgBlock = v.findViewById(R.id.cbBgBlock);
 
-        int[] saved = getSavedProfile(selectedPackageName);
+        int[] saved = BoostPrefs.profile(this, selectedPackageName);
         int startW = saved != null ? saved[0] : originalWidth;
         int startH = saved != null ? saved[1] : originalHeight;
         int startD = saved != null ? saved[2] : originalDpi;
@@ -276,6 +385,8 @@ public class MainActivity extends AppCompatActivity {
         sbW.setProgress(startW);
         sbH.setProgress(startH);
         sbD.setProgress(startD);
+        cbDpiOnly.setChecked(BoostPrefs.dpiOnly(this, selectedPackageName));
+        cbBgBlock.setChecked(BoostPrefs.bgBlocked(this, selectedPackageName));
 
         sbW.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -293,7 +404,6 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        // Initialize text
         tW.setText("LEBAR: " + startW + " px");
         tH.setText("TINGGI: " + startH + " px");
         tD.setText("DPI: " + startD);
@@ -315,7 +425,19 @@ public class MainActivity extends AppCompatActivity {
         });
 
         builder.setPositiveButton("TERAPKAN", (dialog, which) -> {
-            applyResolution(selectedPackageName, sbW.getProgress(), sbH.getProgress(), sbD.getProgress());
+            boolean dpiOnly = cbDpiOnly.isChecked();
+            boolean bgBlock = cbBgBlock.isChecked();
+            int w = sbW.getProgress();
+            int h = sbH.getProgress();
+            int d = sbD.getProgress();
+            boolean success = Booster.applyProfile(this, selectedPackageName, w, h, d, dpiOnly, bgBlock);
+            if (success) {
+                BoosterService.start(this);
+                tvDisplay.setText(w + "x" + h + " @ " + d);
+                Toast.makeText(this, "Profil diterapkan & game dibuka", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Gagal menerapkan via Shizuku", Toast.LENGTH_SHORT).show();
+            }
         });
         builder.setNegativeButton("BATAL", null);
         builder.show();
@@ -326,56 +448,26 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, "Pilih game dulu!", Toast.LENGTH_SHORT).show();
             return;
         }
-        applyResolution(selectedPackageName, (int)(originalWidth * ratio), (int)(originalHeight * ratio), (int)(originalDpi * ratio));
-    }
-
-    private int[] getSavedProfile(String pkg) {
-        if (!prefs.contains("w_" + pkg)) return null;
-        return new int[]{
-                prefs.getInt("w_" + pkg, originalWidth),
-                prefs.getInt("h_" + pkg, originalHeight),
-                prefs.getInt("d_" + pkg, originalDpi)
-        };
-    }
-
-    private void saveProfile(String pkg, int w, int h, int d) {
-        prefs.edit()
-                .putInt("w_" + pkg, w)
-                .putInt("h_" + pkg, h)
-                .putInt("d_" + pkg, d)
-                .apply();
-    }
-
-    private void applyResolution(String pkg, int w, int h, int d) {
-        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Shizuku.requestPermission(1);
-            return;
-        }
-        String cmd = "wm size " + w + "x" + h + " && wm density " + d;
-        try {
-            Process p = Shizuku.newProcess(new String[]{"sh", "-c", cmd}, null, null);
-            p.waitFor();
-            saveProfile(pkg, w, h, d);
-            Intent launchIntent = packageManager.getLaunchIntentForPackage(pkg);
-            if (launchIntent != null) startActivity(launchIntent);
+        int w = (int)(originalWidth * ratio);
+        int h = (int)(originalHeight * ratio);
+        int d = (int)(originalDpi * ratio);
+        boolean success = Booster.applyProfile(this, selectedPackageName, w, h, d, false, false);
+        if (success) {
+            BoosterService.start(this);
             tvDisplay.setText(w + "x" + h + " @ " + d);
-            Toast.makeText(this, "Profil tersimpan • " + w + "x" + h + " @ " + d, Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "Gagal: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Quick apply berhasil", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "Gagal apply", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void resetResolution() {
-        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Shizuku.requestPermission(1);
-            return;
-        }
-        try {
-            Process p = Shizuku.newProcess(new String[]{"sh", "-c", "wm size reset && wm density reset"}, null, null);
-            p.waitFor();
+        boolean success = Booster.reset(this);
+        if (success) {
+            BoosterService.stop(this);
             readOriginalDisplay();
-            Toast.makeText(this, "Resolusi dikembalikan!", Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
+            Toast.makeText(this, "Resolusi direset ke default", Toast.LENGTH_SHORT).show();
+        } else {
             Toast.makeText(this, "Gagal reset", Toast.LENGTH_SHORT).show();
         }
     }
@@ -408,7 +500,6 @@ public class MainActivity extends AppCompatActivity {
             TextView name = convertView.findViewById(R.id.tvAppName);
             TextView pkg = convertView.findViewById(R.id.tvPackage);
             View badge = convertView.findViewById(R.id.tvBadge);
-
             TextView tvSaved = convertView.findViewById(R.id.tvSavedProfile);
 
             name.setText(info.loadLabel(packageManager));
@@ -420,7 +511,7 @@ public class MainActivity extends AppCompatActivity {
                              info.packageName.contains("game");
             badge.setVisibility(isGame ? View.VISIBLE : View.GONE);
 
-            int[] saved = getSavedProfile(info.packageName);
+            int[] saved = BoostPrefs.profile(getContext(), info.packageName);
             if (saved != null) {
                 tvSaved.setVisibility(View.VISIBLE);
                 tvSaved.setText(saved[0] + "x" + saved[1] + " @ " + saved[2]);

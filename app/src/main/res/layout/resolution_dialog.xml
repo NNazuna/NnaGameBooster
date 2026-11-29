@@ -127,6 +127,23 @@
         android:progressTint="@color/accent"
         android:thumbTint="@color/accent" />
 
+    <CheckBox
+        android:id="@+id/cbDpiOnly"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="Hanya ubah DPI (resolusi tetap)"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
+
+    <CheckBox
+        android:id="@+id/cbBgBlock"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Blokir data background game ini"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
+
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
