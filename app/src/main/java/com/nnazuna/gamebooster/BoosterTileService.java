@@ -1,17 +1,14 @@
 package com.nnazuna.gamebooster;
 
-import android.app.PendingIntent;
 import android.content.Intent;
 import android.graphics.drawable.Icon;
-import android.os.Build;
+import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
 public class BoosterTileService extends TileService {
-    private boolean boosted = false;
 
     @Override public void onStartListening() {
         super.onStartListening();
-        boosted = BoostPrefs.prefs(this).getBoolean(BoostPrefs.BOOSTER_ON, false);
         updateTile();
     }
 
@@ -22,17 +19,32 @@ public class BoosterTileService extends TileService {
 
     @Override public void onTileRemoved() {
         super.onTileRemoved();
+    }
+
+    @Override public void onClick() {
+        super.onClick();
+        boolean on = !BoostPrefs.prefs(this).getBoolean(BoostPrefs.BOOSTER_ON, false);
+        BoostPrefs.prefs(this).edit().putBoolean(BoostPrefs.BOOSTER_ON, on).apply();
+
+        Intent intent = new Intent(this, BoosterService.class);
+        intent.setAction(BoosterService.ACTION_TOGGLE);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            startForegroundService(intent);
+        } else {
+            startService(intent);
+        }
         updateTile();
     }
 
     private void updateTile() {
-        Intent toggle = new Intent(this, BoosterService.class);
-        toggle.setAction(BoosterService.ACTION_TOGGLE);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT |
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
-        PendingIntent pi = PendingIntent.getService(this, 0, toggle, flags);
+        Tile tile = getQsTile();
+        if (tile == null) return;
 
-        Icon icon = Icon.createWithResource(this, boosted ? R.drawable.ic_stat_boost : R.drawable.ic_launcher);
-        setState(boosted ? TileService.STATE_ACTIVE : TileService.STATE_INACTIVE, boosted ? "Booster: ON" : "Booster: OFF", pi, icon, "NnaGameBooster", "Klik untuk toggle");
+        boolean on = BoostPrefs.prefs(this).getBoolean(BoostPrefs.BOOSTER_ON, false);
+        tile.setState(on ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        tile.setLabel(on ? "Booster: ON" : "Booster: OFF");
+        tile.setIcon(Icon.createWithResource(this, on ? R.drawable.ic_stat_boost : R.drawable.ic_launcher));
+        tile.setContentDescription("NnaGameBooster");
+        tile.updateTile();
     }
 }
