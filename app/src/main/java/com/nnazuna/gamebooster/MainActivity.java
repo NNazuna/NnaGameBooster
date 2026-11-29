@@ -2,9 +2,9 @@ package com.nnazuna.gamebooster;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -43,6 +43,7 @@ public class MainActivity extends AppCompatActivity {
     private String selectedPackageName = "";
     private int originalWidth, originalHeight, originalDpi;
     private boolean showOnlyGames = true;
+    private SharedPreferences prefs;
 
     private TextView tvStatus, tvDisplay, tvActiveProfile, tvSection;
     private TextView tabGames, tabAll;
@@ -56,6 +57,7 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         packageManager = getPackageManager();
+        prefs = getSharedPreferences("nna_gamebooster", MODE_PRIVATE);
         initViews();
         setupListeners();
 
@@ -104,7 +106,13 @@ public class MainActivity extends AppCompatActivity {
         appListView.setOnItemClickListener((parent, view, position, id) -> {
             ApplicationInfo appInfo = filteredApps.get(position);
             selectedPackageName = appInfo.packageName;
-            tvActiveProfile.setText("Terpilih: " + appInfo.loadLabel(packageManager));
+            int[] saved = getSavedProfile(selectedPackageName);
+            String label = appInfo.loadLabel(packageManager).toString();
+            if (saved != null) {
+                tvActiveProfile.setText("Terpilih: " + label + " • profil tersimpan " + saved[0] + "x" + saved[1] + " @ " + saved[2]);
+            } else {
+                tvActiveProfile.setText("Terpilih: " + label);
+            }
             adapter.notifyDataSetChanged();
         });
 
@@ -203,19 +211,14 @@ public class MainActivity extends AppCompatActivity {
         TextView tH = v.findViewById(R.id.tvHeight);
         TextView tD = v.findViewById(R.id.tvDpi);
 
-        sbW.setProgress(originalWidth);
-        sbH.setProgress(originalHeight);
-        sbD.setProgress(originalDpi);
+        int[] saved = getSavedProfile(selectedPackageName);
+        int startW = saved != null ? saved[0] : originalWidth;
+        int startH = saved != null ? saved[1] : originalHeight;
+        int startD = saved != null ? saved[2] : originalDpi;
 
-        TextWatcher updater = new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override public void afterTextChanged(Editable s) {
-                tW.setText("LEBAR: " + sbW.getProgress() + " px");
-                tH.setText("TINGGI: " + sbH.getProgress() + " px");
-                tD.setText("DPI: " + sbD.getProgress());
-            }
-        };
+        sbW.setProgress(startW);
+        sbH.setProgress(startH);
+        sbD.setProgress(startD);
 
         sbW.setOnSeekBarChangeListener(new SimpleSeekListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -234,9 +237,9 @@ public class MainActivity extends AppCompatActivity {
         });
 
         // Initialize text
-        tW.setText("LEBAR: " + originalWidth + " px");
-        tH.setText("TINGGI: " + originalHeight + " px");
-        tD.setText("DPI: " + originalDpi);
+        tW.setText("LEBAR: " + startW + " px");
+        tH.setText("TINGGI: " + startH + " px");
+        tD.setText("DPI: " + startD);
 
         v.findViewById(R.id.presetHemat).setOnClickListener(view -> {
             sbW.setProgress((int)(originalWidth * 0.7));
@@ -269,6 +272,23 @@ public class MainActivity extends AppCompatActivity {
         applyResolution(selectedPackageName, (int)(originalWidth * ratio), (int)(originalHeight * ratio), (int)(originalDpi * ratio));
     }
 
+    private int[] getSavedProfile(String pkg) {
+        if (!prefs.contains("w_" + pkg)) return null;
+        return new int[]{
+                prefs.getInt("w_" + pkg, originalWidth),
+                prefs.getInt("h_" + pkg, originalHeight),
+                prefs.getInt("d_" + pkg, originalDpi)
+        };
+    }
+
+    private void saveProfile(String pkg, int w, int h, int d) {
+        prefs.edit()
+                .putInt("w_" + pkg, w)
+                .putInt("h_" + pkg, h)
+                .putInt("d_" + pkg, d)
+                .apply();
+    }
+
     private void applyResolution(String pkg, int w, int h, int d) {
         if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             Shizuku.requestPermission(1);
@@ -277,9 +297,11 @@ public class MainActivity extends AppCompatActivity {
         String cmd = "wm size " + w + "x" + h + " && wm density " + d;
         try {
             Shizuku.newProcess(new String[]{"sh", "-c", cmd}, null, null);
+            saveProfile(pkg, w, h, d);
             Intent launchIntent = packageManager.getLaunchIntentForPackage(pkg);
             if (launchIntent != null) startActivity(launchIntent);
             tvDisplay.setText(w + "x" + h + " @ " + d);
+            Toast.makeText(this, "Profil tersimpan • " + w + "x" + h + " @ " + d, Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             Toast.makeText(this, "Gagal: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
