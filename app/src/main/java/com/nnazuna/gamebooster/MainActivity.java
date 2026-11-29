@@ -26,6 +26,8 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -49,7 +51,12 @@ public class MainActivity extends AppCompatActivity {
     private TextView tabGames, tabAll;
 
     private final Shizuku.OnRequestPermissionResultListener permissionListener =
-            (requestCode, grantResult) -> updateShizukuStatus();
+            (requestCode, grantResult) -> {
+                updateShizukuStatus();
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    readOriginalDisplay();
+                }
+            };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -183,10 +190,60 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void readOriginalDisplay() {
-        originalWidth = getResources().getDisplayMetrics().widthPixels;
-        originalHeight = getResources().getDisplayMetrics().heightPixels;
-        originalDpi = getResources().getDisplayMetrics().densityDpi;
+        int[] nativeDisplay = readNativeDisplayFromShizuku();
+        if (nativeDisplay != null) {
+            originalWidth = nativeDisplay[0];
+            originalHeight = nativeDisplay[1];
+            originalDpi = nativeDisplay[2];
+        } else {
+            originalWidth = getResources().getDisplayMetrics().widthPixels;
+            originalHeight = getResources().getDisplayMetrics().heightPixels;
+            originalDpi = getResources().getDisplayMetrics().densityDpi;
+        }
         tvDisplay.setText(originalWidth + "x" + originalHeight + " @ " + originalDpi);
+    }
+
+    private int[] readNativeDisplayFromShizuku() {
+        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            return null;
+        }
+        Process p = null;
+        try {
+            p = Shizuku.newProcess(new String[]{"sh", "-c", "wm size && wm density"}, null, null);
+            BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String line;
+            int w = -1, h = -1, d = -1;
+            while ((line = reader.readLine()) != null) {
+                line = line.trim();
+                if (line.startsWith("Physical size:")) {
+                    String[] wh = line.substring("Physical size:".length()).trim().split("x");
+                    if (wh.length == 2) {
+                        w = parseIntSafe(wh[0]);
+                        h = parseIntSafe(wh[1]);
+                    }
+                } else if (line.startsWith("Physical density:")) {
+                    d = parseIntSafe(line.substring("Physical density:".length()).trim());
+                }
+            }
+            p.waitFor();
+            if (w > 0 && h > 0 && d > 0) {
+                return new int[]{w, h, d};
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (p != null) {
+                p.destroy();
+            }
+        }
+        return null;
+    }
+
+    private int parseIntSafe(String value) {
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (Exception ignored) {
+            return -1;
+        }
     }
 
     private void showResolutionDialog() {
@@ -296,7 +353,8 @@ public class MainActivity extends AppCompatActivity {
         }
         String cmd = "wm size " + w + "x" + h + " && wm density " + d;
         try {
-            Shizuku.newProcess(new String[]{"sh", "-c", cmd}, null, null);
+            Process p = Shizuku.newProcess(new String[]{"sh", "-c", cmd}, null, null);
+            p.waitFor();
             saveProfile(pkg, w, h, d);
             Intent launchIntent = packageManager.getLaunchIntentForPackage(pkg);
             if (launchIntent != null) startActivity(launchIntent);
@@ -313,7 +371,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         try {
-            Shizuku.newProcess(new String[]{"sh", "-c", "wm size reset && wm density reset"}, null, null);
+            Process p = Shizuku.newProcess(new String[]{"sh", "-c", "wm size reset && wm density reset"}, null, null);
+            p.waitFor();
             readOriginalDisplay();
             Toast.makeText(this, "Resolusi dikembalikan!", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
@@ -350,6 +409,8 @@ public class MainActivity extends AppCompatActivity {
             TextView pkg = convertView.findViewById(R.id.tvPackage);
             View badge = convertView.findViewById(R.id.tvBadge);
 
+            TextView tvSaved = convertView.findViewById(R.id.tvSavedProfile);
+
             name.setText(info.loadLabel(packageManager));
             pkg.setText(info.packageName);
             icon.setImageDrawable(info.loadIcon(packageManager));
@@ -358,6 +419,14 @@ public class MainActivity extends AppCompatActivity {
                              info.category == ApplicationInfo.CATEGORY_GAME ||
                              info.packageName.contains("game");
             badge.setVisibility(isGame ? View.VISIBLE : View.GONE);
+
+            int[] saved = getSavedProfile(info.packageName);
+            if (saved != null) {
+                tvSaved.setVisibility(View.VISIBLE);
+                tvSaved.setText(saved[0] + "x" + saved[1] + " @ " + saved[2]);
+            } else {
+                tvSaved.setVisibility(View.GONE);
+            }
 
             convertView.setBackgroundResource(info.packageName.equals(selectedPackageName) ? 
                     R.drawable.bg_item_selected : R.drawable.bg_list_item);
